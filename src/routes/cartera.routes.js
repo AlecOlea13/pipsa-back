@@ -261,6 +261,99 @@ router.get("/", auth, soloGerencia, async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────
+// GET /api/cartera/clientes-cxc
+// Todos los clientes con facturas (aunque estén liquidados) para el buscador
+// de "Estado de cuenta".
+// ─────────────────────────────────────────────────────────────
+router.get("/clientes-cxc", auth, soloGerencia, async (req, res) => {
+  try {
+    const { default: CuentaCobrar } = await import("../models/CuentaCobrar.js");
+    const rows = await CuentaCobrar.aggregate([
+      { $match: { estatus: { $ne: "cancelada" }, nombreReceptor: { $nin: [null, ""] } } },
+      { $group: {
+          _id: "$nombreReceptor",
+          rfc: { $first: "$rfcReceptor" },
+          facturas: { $sum: 1 },
+          pendientes: { $sum: { $cond: [{ $in: ["$estatus", ["pendiente", "parcial"]] }, 1, 0] } },
+          ultimaEmision: { $max: "$fechaEmision" },
+      } },
+      { $sort: { _id: 1 } },
+    ]);
+    res.json(rows.map(r => ({
+      nombre: r._id, rfc: r.rfc ?? null, facturas: r.facturas, pendientes: r.pendientes, ultimaEmision: r.ultimaEmision ?? null,
+    })));
+  } catch (e) {
+    console.error("Error GET /api/cartera/clientes-cxc:", e);
+    res.status(500).json({ message: e.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
+// GET /api/cartera/estado-cuenta?nombre=&desde=&hasta=&solo=pendientes
+// Estado de cuenta COMPLETO de un cliente: facturas pendientes, parciales y
+// liquidadas (con sus pagos). No incluye canceladas.
+// ─────────────────────────────────────────────────────────────
+router.get("/estado-cuenta", auth, soloGerencia, async (req, res) => {
+  try {
+    const { default: CuentaCobrar } = await import("../models/CuentaCobrar.js");
+    const { default: Cliente }      = await import("../models/Cliente.js");
+
+    const nombre = String(req.query.nombre ?? "").trim();
+    if (!nombre) return res.status(400).json({ message: "Falta el cliente." });
+    const fechaCorte = getFechaCorte(req.query);
+
+    const filtro = {
+      nombreReceptor: { $regex: `^${nombre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+      estatus: { $ne: "cancelada" },
+    };
+    if (req.query.solo === "pendientes") filtro.estatus = { $in: ["pendiente", "parcial"] };
+    if (req.query.desde || req.query.hasta) {
+      filtro.fechaEmision = {};
+      if (req.query.desde) filtro.fechaEmision.$gte = new Date(req.query.desde);
+      if (req.query.hasta) filtro.fechaEmision.$lte = new Date(req.query.hasta + "T23:59:59");
+    }
+
+    const docs = await CuentaCobrar.find(filtro).sort({ fechaEmision: 1 }).lean();
+    const rfc        = docs.find(d => d.rfcReceptor)?.rfcReceptor ?? null;
+    const clienteDoc = rfc ? await Cliente.findOne({ rfc }).lean() : null;
+    const diasCredCli = clienteDoc?.diasCredito ?? null;
+
+    // Facturas cobradas sin monto pagado registrado → se toman como pagadas por su total
+    for (const d of docs) if (d.estatus === "cobrada" && !(d.montoPagado > 0)) d.montoPagado = d.total;
+
+    const base = enriquecerFacturas(docs, fechaCorte, diasCredCli);
+    const pagosPorId = {};
+    for (const d of docs) {
+      const lista = (d.pagos ?? []).map(p => ({ fechaPago: p.fechaPago, monto: p.monto, complementoPago: p.complementoPago ?? null }));
+      if (!lista.length && d.montoPagado > 0 && d.fechaPago) lista.push({ fechaPago: d.fechaPago, monto: d.montoPagado, complementoPago: d.complementoPago ?? null });
+      pagosPorId[String(d._id)] = lista;
+    }
+    const facturas = base.map(f => ({ ...f, pagos: pagosPorId[String(f._id)] ?? [] }));
+
+    const pendientes = facturas.filter(f => f.saldo > 0);
+    const totalFacturado = facturas.reduce((a, f) => a + f.total, 0);
+    const totalPagado    = facturas.reduce((a, f) => a + f.montoPagado, 0);
+
+    res.json({
+      fechaCorte: fechaCorte.toISOString().split("T")[0],
+      cliente: { nombre, rfc, diasCreditoCli: diasCredCli, email: clienteDoc?.email ?? null },
+      resumen: {
+        facturas: facturas.length,
+        pagadas: facturas.filter(f => f.saldo <= 0).length,
+        pendientes: pendientes.length,
+        totalFacturado, totalPagado,
+        saldo: pendientes.reduce((a, f) => a + f.saldo, 0),
+      },
+      aging: sumAging(pendientes),
+      facturas,
+    });
+  } catch (e) {
+    console.error("Error GET /api/cartera/estado-cuenta:", e);
+    res.status(500).json({ message: e.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────
 // GET /api/cartera/cliente/:nombre
 // Detalle de facturas de un cliente
 // ─────────────────────────────────────────────────────────────
