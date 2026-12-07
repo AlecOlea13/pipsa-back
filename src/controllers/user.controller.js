@@ -1,9 +1,14 @@
 import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 
+// El front puede mandar clienteRef como id (string) o como objeto { _id, nombre } (cuando
+// se reenvía el usuario completo, p. ej. al activar/desactivar). Se normaliza a id o null.
+const idCliente = (v) => (v && typeof v === "object" ? v._id : v) || null;
+const POPULATE = { path: "clienteRef", select: "nombre" };
+
 export async function getUsers(req, res) {
   try {
-    const users = await User.find().select("-password").sort({ createdAt: -1 });
+    const users = await User.find().select("-password").populate(POPULATE).sort({ createdAt: -1 });
     res.json(users);
   } catch (e) {
     res.status(500).json({ message: "Error en el servidor" });
@@ -12,12 +17,16 @@ export async function getUsers(req, res) {
 
 export async function createUser(req, res) {
   try {
-    const { username, password, nombre, rol, permisos } = req.body;
+    const { username, password, nombre, rol, permisos, clienteRef } = req.body;
     if (!username || !password || !nombre || !rol)
       return res.status(400).json({ message: "Todos los campos son requeridos" });
 
     if (rol === "developer" && req.userRol !== "developer")
       return res.status(403).json({ message: "No tienes permiso para crear developers" });
+
+    const cliente = rol === "cliente" ? idCliente(clienteRef) : null;
+    if (rol === "cliente" && !cliente)
+      return res.status(400).json({ message: "Debes seleccionar un cliente para este usuario" });
 
     const exists = await User.findOne({ username: username.toLowerCase() });
     if (exists) return res.status(409).json({ message: "El usuario ya existe" });
@@ -30,10 +39,10 @@ export async function createUser(req, res) {
       rol,
       activo: true,
       permisos: permisos ?? [],
+      clienteRef: cliente,
     });
 
-    const obj = user.toObject();
-    delete obj.password;
+    const obj = (await User.findById(user._id).select("-password").populate(POPULATE)).toObject();
     res.status(201).json(obj);
   } catch (e) {
     console.error("ERROR createUser:", e.message, e.stack);
@@ -43,14 +52,25 @@ export async function createUser(req, res) {
 
 export async function updateUser(req, res) {
   try {
-    const { username, nombre, rol, activo, password, permisos } = req.body;
+    const { username, nombre, rol, activo, password, permisos, clienteRef } = req.body;
     const updates = { nombre, rol, activo };
 
     if (username) updates.username = username.toLowerCase();
     if (password) updates.password = await bcrypt.hash(password, 12);
     if (permisos !== undefined) updates.permisos = permisos;
 
-    const user = await User.findByIdAndUpdate(req.params.id, updates, { new: true }).select("-password");
+    // Cliente vinculado: solo aplica al rol "cliente"; para cualquier otro rol se limpia.
+    if (rol === "cliente") {
+      const cliente = idCliente(clienteRef);
+      if (!cliente)
+        return res.status(400).json({ message: "Debes seleccionar un cliente para este usuario" });
+      updates.clienteRef = cliente;
+    } else if (rol) {
+      updates.clienteRef = null;
+    }
+
+    const user = await User.findByIdAndUpdate(req.params.id, updates, { new: true })
+      .select("-password").populate(POPULATE);
     if (!user) return res.status(404).json({ message: "Usuario no encontrado" });
     res.json(user);
   } catch (e) {
