@@ -35,6 +35,9 @@ const comisionVentaSchema = new mongoose.Schema(
     porcentaje: { type: Number, default: 0 },
     comision:   { type: Number, default: 0 },   // MXN, la captura el vendedor
 
+    // true = pago PARCIAL: la venta sigue disponible para comisionar el resto en otro mes.
+    parcial: { type: Boolean, default: false },
+
     notas: { type: String, trim: true, default: "" },
   },
   { timestamps: true }

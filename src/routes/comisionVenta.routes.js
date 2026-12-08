@@ -93,6 +93,7 @@ function limpiarBody(b) {
     dias:        Math.max(0, Math.round(num(b.dias))),
     porcentaje:  Math.max(0, num(b.porcentaje)),
     comision:    round2(b.comision),
+    parcial:     b.parcial === true,
     notas:       String(b.notas ?? "").trim(),
   };
   return out;
@@ -215,6 +216,31 @@ router.get("/origenes", auth, acceso, async (req, res) => {
       }));
     } else {
       return res.status(400).json({ message: "tipo debe ser equipo, renta, refacciones, servicio o venta." });
+    }
+
+    // Ocultar lo que YA está capturado en el reporte (de cualquier asesor/mes).
+    // Excepción: la renta mensual puede capturarse cada mes → solo se oculta si ya está en el mismo periodo.
+    const periodoSel = /^\d{4}-\d{2}$/.test(String(req.query.periodo ?? "")) ? String(req.query.periodo) : null;
+    if (items.length) {
+      const ya = await ComisionVenta.find({ origenId: { $in: items.map((i) => i.origenId) } })
+        .select("origenId origenRef periodo parcial subtotal").lean();
+      const usados = new Set(), usadosPeriodo = new Set();
+      const parcialSum = {};            // origenId → suma de subtotales ya comisionados como PARCIAL
+      for (const l of ya) {
+        const k = String(l.origenId);
+        if (l.origenRef === "Renta") { if (periodoSel && l.periodo === periodoSel) usadosPeriodo.add(k); }
+        else if (l.parcial) parcialSum[k] = (parcialSum[k] ?? 0) + num(l.subtotal);
+        else usados.add(k);             // captura completa → ya no aparece
+      }
+      items = items
+        .filter((i) => !(i.origenRef === "Renta" ? usadosPeriodo : usados).has(String(i.origenId)))
+        .map((i) => {
+          const prev = parcialSum[String(i.origenId)];
+          if (!prev || i.origenRef === "Renta") return i;
+          // Venta con pagos parciales ya comisionados: se ofrece SOLO lo que falta
+          return { ...i, subtotalOriginal: i.subtotal, parcialPrevio: round2(prev), subtotal: round2(i.subtotal - prev) };
+        })
+        .filter((i) => i.parcialPrevio === undefined || i.subtotal > 1);   // si ya se cubrió todo, se oculta
     }
 
     if (q) {
