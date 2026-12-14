@@ -5,6 +5,13 @@ import bcrypt from "bcryptjs";
 // se reenvía el usuario completo, p. ej. al activar/desactivar). Se normaliza a id o null.
 const idCliente = (v) => (v && typeof v === "object" ? v._id : v) || null;
 const POPULATE = { path: "clienteRef", select: "nombre" };
+// ID del checador = TEXTO (conserva ceros). Solo se quita un apóstrofo inicial si se pegó desde el archivo.
+const limpiarIdChecador = (v) => String(v ?? "").trim().replace(/^'/, "");
+async function idChecadorEnUso(id, exceptoUserId) {
+  if (!id) return false;
+  const otro = await User.findOne({ idChecador: id, ...(exceptoUserId ? { _id: { $ne: exceptoUserId } } : {}) }).select("_id").lean();
+  return !!otro;
+}
 
 export async function getUsers(req, res) {
   try {
@@ -18,6 +25,9 @@ export async function getUsers(req, res) {
 export async function createUser(req, res) {
   try {
     const { username, password, nombre, rol, permisos, clienteRef } = req.body;
+    const idChecador = rol === "cliente" ? "" : limpiarIdChecador(req.body.idChecador);
+    if (await idChecadorEnUso(idChecador))
+      return res.status(409).json({ message: "Ese ID de checador ya está asignado a otro usuario" });
     if (!username || !password || !nombre || !rol)
       return res.status(400).json({ message: "Todos los campos son requeridos" });
 
@@ -40,6 +50,7 @@ export async function createUser(req, res) {
       activo: true,
       permisos: permisos ?? [],
       clienteRef: cliente,
+      ...(idChecador ? { idChecador } : {}),
     });
 
     const obj = (await User.findById(user._id).select("-password").populate(POPULATE)).toObject();
@@ -54,6 +65,16 @@ export async function updateUser(req, res) {
   try {
     const { username, nombre, rol, activo, password, permisos, clienteRef } = req.body;
     const updates = { nombre, rol, activo };
+    const quitar = {};
+    // ID del checador: solo se toca si el cuerpo lo trae (así activar/desactivar no lo borra).
+    if (req.body.idChecador !== undefined || rol === "cliente") {
+      const idChecador = rol === "cliente" ? "" : limpiarIdChecador(req.body.idChecador);
+      if (idChecador) {
+        if (await idChecadorEnUso(idChecador, req.params.id))
+          return res.status(409).json({ message: "Ese ID de checador ya está asignado a otro usuario" });
+        updates.idChecador = idChecador;
+      } else quitar.idChecador = 1;
+    }
 
     if (username) updates.username = username.toLowerCase();
     if (password) updates.password = await bcrypt.hash(password, 12);
@@ -69,7 +90,7 @@ export async function updateUser(req, res) {
       updates.clienteRef = null;
     }
 
-    const user = await User.findByIdAndUpdate(req.params.id, updates, { new: true })
+    const user = await User.findByIdAndUpdate(req.params.id, { $set: updates, ...(Object.keys(quitar).length ? { $unset: quitar } : {}) }, { new: true })
       .select("-password").populate(POPULATE);
     if (!user) return res.status(404).json({ message: "Usuario no encontrado" });
     res.json(user);
