@@ -9,6 +9,9 @@ const POPULATE = { path: "clienteRef", select: "nombre" };
 const limpiarIdChecador = (v) => String(v ?? "").trim().replace(/^'/, "");
 async function idChecadorEnUso(id, exceptoUserId) {
   if (!id) return false;
+  // Si el modelo User no tiene el campo, Mongoose lo descarta en silencio y "no se guarda": se avisa claro.
+  if (!User.schema.path("idChecador"))
+    throw new Error("Falta agregar el campo idChecador al modelo User.js (idChecador: { type: String, trim: true })");
   const otro = await User.findOne({ idChecador: id, ...(exceptoUserId ? { _id: { $ne: exceptoUserId } } : {}) }).select("_id").lean();
   return !!otro;
 }
@@ -57,7 +60,7 @@ export async function createUser(req, res) {
     res.status(201).json(obj);
   } catch (e) {
     console.error("ERROR createUser:", e.message, e.stack);
-    res.status(500).json({ message: "Error en el servidor", detail: e.message });
+    res.status(500).json({ message: String(e.message).startsWith("Falta agregar") ? e.message : "Error en el servidor", detail: e.message });
   }
 }
 
@@ -95,7 +98,7 @@ export async function updateUser(req, res) {
     if (!user) return res.status(404).json({ message: "Usuario no encontrado" });
     res.json(user);
   } catch (e) {
-    res.status(500).json({ message: "Error en el servidor" });
+    res.status(500).json({ message: String(e.message).startsWith("Falta agregar") ? e.message : "Error en el servidor" });
   }
 }
 
