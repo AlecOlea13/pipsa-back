@@ -8,6 +8,10 @@ import mongoose from "mongoose";
 import User from "../models/User.js";
 import Checada from "../models/ChecadaAsistencia.js";
 import Importacion from "../models/ImportacionAsistencia.js";
+import { resumirDia, ahoraMexico } from "../utils/asistenciaResumen.js";
+import { horarioPara, jornadaDelDia } from "../utils/asistenciaHorario.js";
+import Horario from "../models/HorarioAsistencia.js";
+import Descanso from "../models/DescansoAsistencia.js";
 
 const RE_HORA = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -223,5 +227,68 @@ export async function getChecadas(req, res) {
   } catch (e) {
     console.error("[asistencia/getChecadas]", e);
     res.status(500).json({ message: "Error al consultar las checadas" });
+  }
+}
+
+// ── GET /resumen?usuarioId=&sinAsignar=1&desde=&hasta=&soloRevisar=1 ──
+// Un renglón por empleado y día CON checadas. Los días sin ninguna checada no se listan ni se tratan como falta.
+export async function getResumen(req, res) {
+  try {
+    const { usuarioId, desde, hasta, sinAsignar, soloRevisar } = req.query;
+    if (!RE_FECHA.test(desde ?? "") || !RE_FECHA.test(hasta ?? ""))
+      return res.status(400).json({ message: "Indica desde y hasta (AAAA-MM-DD)." });
+    if (desde > hasta) return res.status(400).json({ message: "La fecha inicial es posterior a la final." });
+    if ((new Date(hasta) - new Date(desde)) / 86400000 > 93)
+      return res.status(400).json({ message: "El rango máximo es de 93 días." });
+
+    const conId = await User.find({ idChecador: { $exists: true, $ne: "" } }).select("nombre idChecador").lean();
+    const porId = Object.fromEntries(conId.map((u) => [u.idChecador, u]));
+    const filtro = { fechaLocal: { $gte: desde, $lte: hasta } };
+    if (usuarioId) {
+      if (!mongoose.isValidObjectId(usuarioId)) return res.status(400).json({ message: "Usuario inválido" });
+      const u = await User.findById(usuarioId).select("idChecador").lean();
+      if (!u?.idChecador) return res.json({ filas: [], totales: {}, aviso: "Este usuario no tiene ID de checador asignado." });
+      filtro.idPersona = u.idChecador;
+    } else if (sinAsignar === "1") {
+      filtro.idPersona = { $nin: Object.keys(porId) };
+    }
+
+    const LIMITE = 20000;
+    const rows = await Checada.find(filtro).select("idPersona nombreEnArchivo fechaLocal horaLocal tipo").sort({ fechaLocal: 1, horaLocal: 1 }).limit(LIMITE + 1).lean();
+    if (rows.length > LIMITE) return res.status(400).json({ message: "Demasiadas checadas en el rango: acórtalo." });
+
+    const grupos = new Map();
+    for (const c of rows) {
+      const k = `${c.idPersona}|${c.fechaLocal}`;
+      if (!grupos.has(k)) grupos.set(k, { idPersona: c.idPersona, nombreEnArchivo: c.nombreEnArchivo, fecha: c.fechaLocal, lista: [] });
+      grupos.get(k).lista.push(c);
+    }
+
+    const [horarios, descansosDb] = await Promise.all([
+      Horario.find({ activo: true }).lean(),
+      Descanso.find({ fecha: { $gte: desde, $lte: hasta } }).select("usuario fecha").lean(),
+    ]);
+    const descansos = new Set(descansosDb.map((d) => `${d.usuario}|${d.fecha}`));
+
+    const { hoy, hora } = ahoraMexico();
+    let filas = [...grupos.values()].map((g) => {
+      const u = porId[g.idPersona];
+      const jornada = u ? jornadaDelDia(horarioPara(horarios, u._id, g.fecha), descansos, u._id, g.fecha)
+                        : { tipo: "sin_horario", entrada: null, salida: null, horario: null };
+      return {
+        idPersona: g.idPersona,
+        empleado: u?.nombre ?? null,
+        nombreEnArchivo: g.nombreEnArchivo,
+        ...resumirDia(g.lista, { fecha: g.fecha, hoy, hora, jornada }),
+      };
+    });
+    const totales = { dias: filas.length, completo: 0, en_curso: 0, sin_salida: 0, sin_entrada: 0, irregular: 0, porRevisar: 0 };
+    for (const f of filas) { totales[f.estado]++; if (f.porRevisar) totales.porRevisar++; }
+    if (soloRevisar === "1") filas = filas.filter((f) => f.porRevisar);
+    filas.sort((a, b) => (a.empleado ?? a.nombreEnArchivo ?? "").localeCompare(b.empleado ?? b.nombreEnArchivo ?? "") || a.fecha.localeCompare(b.fecha));
+    res.json({ filas, totales });
+  } catch (e) {
+    console.error("[asistencia/getResumen]", e);
+    res.status(500).json({ message: "Error al generar el resumen" });
   }
 }
