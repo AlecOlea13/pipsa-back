@@ -2,6 +2,15 @@ import User from "../models/User.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
+// Sesión de 30 días; el frontend la renueva solo cuando abren la app (POST /auth/refresh).
+const TOKEN_TTL = "30d";
+const firmar = (user) =>
+  jwt.sign(
+    { id: user._id, rol: user.rol, nombre: user.nombre },
+    process.env.JWT_SECRET || "changeme",
+    { expiresIn: TOKEN_TTL }
+  );
+
 export async function login(req, res) {
   try {
     const { username, password } = req.body;
@@ -17,14 +26,8 @@ export async function login(req, res) {
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) return res.status(401).json({ message: "Usuario o contraseña incorrectos" });
 
-    const token = jwt.sign(
-      { id: user._id, rol: user.rol, nombre: user.nombre },
-      process.env.JWT_SECRET || "changeme",
-      { expiresIn: "6d" }
-    );
-
     res.json({
-      token,
+      token: firmar(user),
       user: {
         id:       user._id,
         username: user.username,
@@ -35,6 +38,17 @@ export async function login(req, res) {
     });
   } catch (e) {
     console.error(e);
+    res.status(500).json({ message: "Error en el servidor" });
+  }
+}
+
+// Renueva el token si el actual sigue vigente y el usuario sigue activo.
+export async function refresh(req, res) {
+  try {
+    const user = await User.findById(req.userId).select("rol nombre activo");
+    if (!user || !user.activo) return res.status(401).json({ message: "Cuenta no disponible" });
+    res.json({ token: firmar(user) });
+  } catch (e) {
     res.status(500).json({ message: "Error en el servidor" });
   }
 }
