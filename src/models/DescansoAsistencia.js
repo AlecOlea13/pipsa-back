@@ -10,4 +10,5 @@ const descansoSchema = new mongoose.Schema({
 }, { timestamps: true });
 descansoSchema.index({ usuario: 1, fecha: 1 }, { unique: true });
 
-export default mongoose.model("DescansoAsistencia", descansoSchema);
+// Idempotente: si el archivo se evalúa dos veces (recargas / reintentos en Vercel) no vuelve a registrar el modelo.
+export default mongoose.models.DescansoAsistencia || mongoose.model("DescansoAsistencia", descansoSchema);

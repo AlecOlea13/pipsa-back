@@ -43,4 +43,5 @@ for (const op of BLOQUEADAS) {
   });
 }
 
-export default mongoose.model("ChecadaAsistencia", checadaSchema);
+// Idempotente: si el archivo se evalúa dos veces (recargas / reintentos en Vercel) no vuelve a registrar el modelo.
+export default mongoose.models.ChecadaAsistencia || mongoose.model("ChecadaAsistencia", checadaSchema);
