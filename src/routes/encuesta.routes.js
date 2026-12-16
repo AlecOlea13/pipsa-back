@@ -1,12 +1,9 @@
+// src/routes/encuesta.routes.js
 import { Router } from "express";
 import { auth, requireRol } from "../middleware/auth.js";
 import {
-  enviarEncuesta,
-  getEncuestaPublica,
-  responderEncuesta,
-  getEncuestas,
-  getEncuesta,
-  getResumenEncuestas,
+  enviarEncuesta, crearEncuestaGeneral, enviarCorreoGeneral, guardarAcciones,
+  getEncuestaPublica, responderEncuesta, getEncuestas, getEncuesta, getResumenEncuestas, accesoLectura,
 } from "../controllers/encuesta.controller.js";
 
 const router = Router();
@@ -15,12 +12,16 @@ const router = Router();
 router.get("/responder/:token",  getEncuestaPublica);
 router.post("/responder/:token", responderEncuesta);
 
-// ── Rutas PRIVADAS ────────────────────────────────────────────────────────────
-const rolesAdmin = ["developer", "gerencia", "oficina"];
+// ── Lectura: administración, o quien tenga el permiso "auditoria" (solo lectura) ──
+router.get("/resumen", auth, accesoLectura, getResumenEncuestas);
+router.get("/",        auth, accesoLectura, getEncuestas);
 
-router.get("/resumen", auth, requireRol(...rolesAdmin), getResumenEncuestas);
-router.get("/",        auth, requireRol(...rolesAdmin), getEncuestas);
-router.get("/:id",     auth, requireRol(...rolesAdmin), getEncuesta);
-router.post("/enviar/:servicioId", auth, requireRol(...rolesAdmin), enviarEncuesta);
+// ── Rutas PRIVADAS (administración) ───────────────────────────────────────────
+const rolesAdmin = ["developer", "gerencia", "oficina"];
+router.post("/general",             auth, requireRol(...rolesAdmin), crearEncuestaGeneral);
+router.post("/enviar/:servicioId",  auth, requireRol(...rolesAdmin), enviarEncuesta);
+router.post("/:id/enviar-correo",   auth, requireRol(...rolesAdmin), enviarCorreoGeneral);
+router.put("/:id/acciones",         auth, requireRol(...rolesAdmin), guardarAcciones);
+router.get("/:id",                  auth, accesoLectura, getEncuesta);
 
 export default router;

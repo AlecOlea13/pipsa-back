@@ -1,99 +1,44 @@
+// src/models/Encuesta.js
 import mongoose from "mongoose";
 
 const encuestaSchema = new mongoose.Schema(
   {
-    // Referencia al servicio cerrado
-    servicio: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Servicio",
-      required: true,
-    },
-    cliente: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Cliente",
-      required: true,
-    },
-    tecnicoAsignado: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-    },
+    // "servicio" = la de siempre (por servicio cerrado) · "general" = satisfacción general del cliente, cada cierto tiempo
+    tipo: { type: String, enum: ["servicio", "general"], default: "servicio" },
+
+    // Solo las encuestas por servicio llevan servicio
+    servicio: { type: mongoose.Schema.Types.ObjectId, ref: "Servicio", required: function () { return this.tipo !== "general"; } },
+    cliente:  { type: mongoose.Schema.Types.ObjectId, ref: "Cliente", required: true },
+    tecnicoAsignado: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+
+    // Solo generales
+    periodo: { type: String, trim: true, maxlength: 60 },       // ej. "Anual 2026"
+    nota:    { type: String, trim: true, maxlength: 300 },      // nota interna
+    creadoPor: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
 
     // Token único para el link público (sin login)
-    token: {
-      type: String,
-      required: true,
-      unique: true,
-    },
+    token: { type: String, required: true, unique: true },
 
-    // Estado de la encuesta
-    estatus: {
-      type: String,
-      enum: ["pendiente", "respondida", "expirada"],
-      default: "pendiente",
-    },
+    estatus: { type: String, enum: ["pendiente", "respondida", "expirada"], default: "pendiente" },
+    emailEnviado:   { type: String },
+    fechaEnvio:     { type: Date },
+    fechaRespuesta: { type: Date },
 
-    // Correo al que se envió
-    emailEnviado: {
-      type: String,
-    },
+    // ─── Respuestas del cliente (las mismas preguntas, con redacción distinta según el tipo) ───
+    p1_atencion:       { type: Number, min: 1, max: 5 },
+    p2_tiempoAcordado: { type: String, enum: ["si", "no", "parcialmente"] },
+    p3_satisfaccion:   { type: Number, min: 1, max: 5 },
+    p4_comunicacion:   { type: String, enum: ["si", "no", "parcialmente"] },
+    p5_general:        { type: Number, min: 1, max: 5 },
+    comentarios:       { type: String, maxlength: 1000 },
+    recomendaria:      { type: Boolean },
 
-    // Fecha de envío del correo
-    fechaEnvio: {
-      type: Date,
-    },
-
-    // Fecha en que el cliente respondió
-    fechaRespuesta: {
-      type: Date,
-    },
-
-    // ─── Respuestas del cliente ───────────────────────────────────────────────
-
-    // P1: ¿Cómo calificarías la atención recibida por nuestro técnico?
-    p1_atencion: {
-      type: Number,
-      min: 1,
-      max: 5,
-    },
-
-    // P2: ¿El servicio se realizó en el tiempo acordado?
-    p2_tiempoAcordado: {
-      type: String,
-      enum: ["si", "no", "parcialmente"],
-    },
-
-    // P3: ¿Quedaste satisfecho con la solución al problema de tu equipo?
-    p3_satisfaccion: {
-      type: Number,
-      min: 1,
-      max: 5,
-    },
-
-    // P4: ¿El técnico te explicó claramente el trabajo realizado?
-    p4_comunicacion: {
-      type: String,
-      enum: ["si", "no", "parcialmente"],
-    },
-
-    // P5: ¿Cómo calificarías el servicio en general?
-    p5_general: {
-      type: Number,
-      min: 1,
-      max: 5,
-    },
-
-    // Comentarios adicionales
-    comentarios: {
-      type: String,
-      maxlength: 1000,
-    },
-
-    // ¿Recomendarías Pipsa Montacargas?
-    recomendaria: {
-      type: Boolean,
-    },
+    // Seguimiento interno: qué se hizo a partir de los comentarios
+    accionesDerivadas: { type: String, maxlength: 1000, default: "" },
+    accionesPor: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    accionesEn:  { type: Date },
   },
   { timestamps: true }
 );
 
-export default mongoose.model("Encuesta", encuestaSchema);
+export default mongoose.models.Encuesta || mongoose.model("Encuesta", encuestaSchema);

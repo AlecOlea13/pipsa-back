@@ -1,6 +1,8 @@
 import crypto from "crypto";
 import Encuesta from "../models/Encuesta.js";
 import Servicio from "../models/Servicio.js";
+import Cliente from "../models/Cliente.js";
+import User from "../models/User.js";
 import { enviarEmailEncuesta, enviarEmailNotificacionEncuesta } from "../utils/mailer.js";
 
 const NOTIFICACION_DESTINO = [
@@ -10,6 +12,23 @@ const NOTIFICACION_DESTINO = [
 
 function generarToken() {
   return crypto.randomBytes(32).toString("hex");
+}
+
+const BASE_URL = () => process.env.FRONTEND_URL || "https://last-to-do-u9vd.vercel.app";
+const ROLES_ADMIN = ["developer", "gerencia", "oficina"];
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Lectura de encuestas: administración, o un usuario con el permiso "auditoria" (p. ej. Dicka) en SOLO LECTURA.
+ *  En solo lectura no se devuelven tokens (no pueden contestar por nadie) ni correos/teléfonos de clientes. */
+export async function accesoLectura(req, res, next) {
+  try {
+    if (ROLES_ADMIN.includes(req.userRol)) { req.soloLectura = false; return next(); }
+    const u = await User.findById(req.userId).select("permisos activo").lean();
+    if (u && u.activo !== false && (u.permisos ?? []).includes("auditoria")) { req.soloLectura = true; return next(); }
+    return res.status(403).json({ message: "No tienes permiso para ver las encuestas" });
+  } catch (e) {
+    return res.status(500).json({ message: "Error en el servidor" });
+  }
 }
 
 export async function enviarEncuesta(req, res) {
@@ -25,7 +44,7 @@ export async function enviarEncuesta(req, res) {
     if (!servicio) return res.status(404).json({ message: "Servicio no encontrado" });
     if (servicio.estatus !== "cerrado") return res.status(400).json({ message: "Solo se puede enviar encuesta de servicios cerrados" });
 
-    const encuestaExistente = await Encuesta.findOne({ servicio: servicioId });
+    const encuestaExistente = await Encuesta.findOne({ servicio: servicioId, tipo: { $ne: "general" } });
 if (encuestaExistente) {
   if (encuestaExistente.estatus === "respondida") {
     return res.status(400).json({
@@ -51,8 +70,7 @@ if (encuestaExistente) {
       estatus: "pendiente",
     });
 
-    const BASE_URL = process.env.FRONTEND_URL || "https://last-to-do-u9vd.vercel.app";
-    const linkEncuesta = `${BASE_URL}/encuesta/${token}`;
+    const linkEncuesta = `${BASE_URL()}/encuesta/${token}`;
 
     await enviarEmailEncuesta({ nombre: servicio.cliente.nombre, email }, servicio, linkEncuesta);
 
@@ -64,6 +82,88 @@ if (encuestaExistente) {
     });
   } catch (e) {
     console.error("Error al enviar encuesta:", e);
+    res.status(500).json({ message: "Error en el servidor" });
+  }
+}
+
+// ── POST /encuestas/general { clienteId, periodo?, nota?, emailDestino?, enviar? } ──
+// Crea una encuesta general para un cliente y devuelve su link. Con enviar=true también la manda por correo.
+export async function crearEncuestaGeneral(req, res) {
+  try {
+    const { clienteId, nota } = req.body ?? {};
+    const periodo = String(req.body?.periodo ?? "").trim().slice(0, 60);
+    const emailDestino = String(req.body?.emailDestino ?? "").trim();
+    const enviar = req.body?.enviar === true;
+    if (!clienteId) return res.status(400).json({ message: "Elige al cliente." });
+    if (emailDestino && !RE_EMAIL.test(emailDestino)) return res.status(400).json({ message: "El correo no es válido." });
+
+    const cliente = await Cliente.findById(clienteId).select("nombre email");
+    if (!cliente) return res.status(404).json({ message: "Cliente no encontrado." });
+
+    // Misma encuesta general, mismo cliente y periodo: respondida → no se repite; pendiente → se reutiliza su link
+    const previa = await Encuesta.findOne({ tipo: "general", cliente: cliente._id, periodo: periodo || null });
+    if (previa?.estatus === "respondida") return res.status(409).json({ message: "Este cliente ya respondió la encuesta de este periodo.", estatus: "respondida" });
+
+    const email = emailDestino || cliente.email || "";
+    if (enviar && !email) return res.status(400).json({ message: "El cliente no tiene correo registrado. Escribe uno para enviarla." });
+
+    let enc = previa && previa.estatus === "pendiente" ? previa : null;
+    if (!enc) {
+      enc = await Encuesta.create({
+        tipo: "general", cliente: cliente._id, periodo: periodo || undefined, nota: nota ? String(nota).trim().slice(0, 300) : undefined,
+        token: generarToken(), estatus: "pendiente", creadoPor: req.userId,
+      });
+    }
+    const link = `${BASE_URL()}/encuesta/${enc.token}`;
+
+    let correoEnviado = false, errorCorreo = "";
+    if (enviar) {
+      try {
+        await enviarEmailEncuesta({ nombre: cliente.nombre, email },
+          { folio: periodo || "Encuesta de satisfacción", problema: "Queremos conocer tu opinión sobre nuestro servicio en general" }, link);
+        enc.emailEnviado = email; enc.fechaEnvio = new Date(); await enc.save();
+        correoEnviado = true;
+      } catch (mailErr) {
+        console.error("Error enviando encuesta general:", mailErr.message);
+        errorCorreo = "La encuesta se creó, pero el correo no se pudo enviar. Copia el link y mándalo tú.";
+      }
+    }
+    res.status(201).json({ encuestaId: enc._id, link, correoEnviado, emailEnviado: correoEnviado ? email : null, reutilizada: !!previa, aviso: errorCorreo || undefined });
+  } catch (e) {
+    console.error("Error al crear encuesta general:", e);
+    res.status(500).json({ message: "Error en el servidor" });
+  }
+}
+
+// ── POST /encuestas/:id/enviar-correo { emailDestino? } ── (enviar o reenviar una general pendiente)
+export async function enviarCorreoGeneral(req, res) {
+  try {
+    const enc = await Encuesta.findById(req.params.id).populate("cliente", "nombre email");
+    if (!enc || enc.tipo !== "general") return res.status(404).json({ message: "Encuesta general no encontrada" });
+    if (enc.estatus !== "pendiente") return res.status(400).json({ message: "Esta encuesta ya no está pendiente." });
+    const email = String(req.body?.emailDestino ?? "").trim() || enc.cliente?.email || "";
+    if (!RE_EMAIL.test(email)) return res.status(400).json({ message: "Indica un correo válido." });
+    await enviarEmailEncuesta({ nombre: enc.cliente?.nombre, email },
+      { folio: enc.periodo || "Encuesta de satisfacción", problema: "Queremos conocer tu opinión sobre nuestro servicio en general" }, `${BASE_URL()}/encuesta/${enc.token}`);
+    enc.emailEnviado = email; enc.fechaEnvio = new Date(); await enc.save();
+    res.json({ ok: true, emailEnviado: email });
+  } catch (e) {
+    console.error("Error al enviar correo de encuesta general:", e);
+    res.status(500).json({ message: "No se pudo enviar el correo." });
+  }
+}
+
+// ── PUT /encuestas/:id/acciones { accionesDerivadas } ── (qué se hizo a partir de los comentarios)
+export async function guardarAcciones(req, res) {
+  try {
+    const texto = String(req.body?.accionesDerivadas ?? "").trim().slice(0, 1000);
+    const enc = await Encuesta.findById(req.params.id);
+    if (!enc) return res.status(404).json({ message: "Encuesta no encontrada" });
+    if (enc.estatus !== "respondida") return res.status(400).json({ message: "Solo se registran acciones en encuestas respondidas." });
+    enc.accionesDerivadas = texto; enc.accionesPor = req.userId; enc.accionesEn = new Date();
+    await enc.save();
+    res.json({ ok: true, accionesDerivadas: enc.accionesDerivadas, accionesEn: enc.accionesEn });
+  } catch (e) {
     res.status(500).json({ message: "Error en el servidor" });
   }
 }
@@ -80,6 +180,8 @@ export async function getEncuestaPublica(req, res) {
     if (encuesta.estatus === "expirada") return res.status(400).json({ message: "Este link ha expirado." });
 
     res.json({
+      tipo: encuesta.tipo ?? "servicio",
+      periodo: encuesta.periodo,
       folioServicio: encuesta.servicio?.folio,
       fechaServicio: encuesta.servicio?.fechaReporte,
       problema: encuesta.servicio?.problema,
@@ -141,13 +243,16 @@ export async function responderEncuesta(req, res) {
 
 export async function getEncuestas(req, res) {
   try {
-    const { estatus } = req.query;
+    const { estatus, tipo } = req.query;
     const filtro = {};
     if (estatus) filtro.estatus = estatus;
+    if (tipo === "general") filtro.tipo = "general";
+    else if (tipo === "servicio") filtro.tipo = { $ne: "general" };     // las anteriores no tienen el campo
 
     const encuestas = await Encuesta.find(filtro)
+      .select(req.soloLectura ? "-token -emailEnviado" : "")
       .populate("servicio", "folio fechaReporte problema")
-      .populate("cliente", "nombre email")
+      .populate("cliente", req.soloLectura ? "nombre" : "nombre email")
       .populate("tecnicoAsignado", "nombre")
       .sort({ createdAt: -1 });
 
@@ -160,8 +265,9 @@ export async function getEncuestas(req, res) {
 export async function getEncuesta(req, res) {
   try {
     const encuesta = await Encuesta.findById(req.params.id)
+      .select(req.soloLectura ? "-token -emailEnviado" : "")
       .populate("servicio", "folio fechaReporte problema notasCierre")
-      .populate("cliente", "nombre email telefono")
+      .populate("cliente", req.soloLectura ? "nombre" : "nombre email telefono")
       .populate("tecnicoAsignado", "nombre");
 
     if (!encuesta) return res.status(404).json({ message: "Encuesta no encontrada" });
