@@ -728,54 +728,49 @@ export async function enviarEmailNotificacionEncuesta(destinatario, encuesta) {
 }
 
 export async function enviarEmailReporteCliente(destinatarios, reporte) {
-  const html = `
-    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#0f1117;color:#e8eaf0;border-radius:12px;overflow:hidden;">
-      <div style="background:#1a1d27;padding:24px 32px;border-bottom:3px solid #4a90d9;display:flex;align-items:center;gap:16px;">
-        ${LOGO}
-        <div>
-          <p style="margin:0;font-size:18px;font-weight:700;color:#fff;">🔔 Nuevo reporte de cliente</p>
-          <p style="margin:0;font-size:13px;color:#4a90d9;">Control Pipsa — Notificación automática</p>
-        </div>
-      </div>
-      <div style="padding:28px 32px;">
-        <div style="display:flex;gap:12px;margin-bottom:20px;">
-          <div style="flex:1;background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;">
-            <p style="margin:0 0 4px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Folio</p>
-            <p style="margin:0;font-size:20px;font-weight:700;color:#4a90d9;">${reporte.folio}</p>
-          </div>
-          <div style="flex:1;background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;">
-            <p style="margin:0 0 4px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Cliente</p>
-            <p style="margin:0;font-size:15px;font-weight:600;color:#fff;">${reporte.cliente?.nombre ?? "—"}</p>
-          </div>
-        </div>
-        ${reporte.montacargas ? `
-        <div style="background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;margin-bottom:16px;">
-          <p style="margin:0 0 4px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Equipo</p>
-          <p style="margin:0;font-size:14px;color:#fff;">#${reporte.montacargas.numeroEconomico} — ${reporte.montacargas.marca} ${reporte.montacargas.modelo ?? ""}</p>
-        </div>` : ""}
-        <div style="background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;margin-bottom:16px;">
-          <p style="margin:0 0 6px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Descripción del reporte</p>
-          <p style="margin:0;font-size:14px;color:#fff;">${reporte.descripcion}</p>
-        </div>
-        ${reporte.foto ? `
-        <div style="margin-bottom:16px;">
-          <p style="margin:0 0 8px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Foto adjunta</p>
-          <img src="${reporte.foto}" style="width:100%;max-width:400px;border-radius:8px;border:1px solid #2a2d3a;" />
-        </div>` : ""}
-        <p style="font-size:13px;color:#7a8099;margin:0;">Reportado el ${new Date(reporte.createdAt).toLocaleDateString("es-MX", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
-      </div>
-      <div style="background:#1a1d27;padding:16px 32px;text-align:center;border-top:1px solid #2a2d3a;">
-        <p style="margin:0;font-size:12px;color:#7a8099;">Control Pipsa — Portal de clientes</p>
-        <p style="margin:4px 0 0;font-size:11px;color:#4a5068;">Este es un mensaje automático, no responder.</p>
-      </div>
-    </div>
-  `;
+  const tipo = reporte.tipo ?? "reporte";
+  const titulo = tipo === "queja" ? "Nueva queja de cliente" : tipo === "reclamacion" ? "Nueva reclamación de cliente" : "Nuevo reporte de cliente";
+  const etiqueta = tipo === "queja" ? "Queja" : tipo === "reclamacion" ? "Reclamación" : "Reporte";
+  const base = process.env.FRONTEND_URL || "https://last-to-do-u9vd.vercel.app";
+  const fila = (k, v, i) => v ? `<tr style="background:${i % 2 === 0 ? "#ffffff" : "#F8F9FB"};"><td style="padding:10px 20px;font-size:13px;color:#777;width:34%;border-bottom:1px solid #E4E6EA;">${k}</td><td style="padding:10px 20px;font-size:13px;color:#1a1a1a;font-weight:600;border-bottom:1px solid #E4E6EA;">${v}</td></tr>` : "";
+  const fecha = new Date(reporte.createdAt ?? Date.now()).toLocaleDateString("es-MX", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Mexico_City" });
+
+  const html = marcoCorreo(`
+      <tr>
+        <td style="padding:30px 40px 8px;text-align:center;">
+          <p style="margin:0;font-size:22px;font-weight:700;color:#1a1a1a;letter-spacing:-0.3px;">${titulo}</p>
+          <p style="margin:10px 0 0;font-size:14px;color:#555555;">Registrada el ${fecha}</p>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:18px 40px 8px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F9FB;border-radius:6px;border:1px solid #E4E6EA;overflow:hidden;">
+            <tr style="background:#F5B800;"><td colspan="2" style="padding:10px 20px;"><p style="margin:0;font-size:13px;font-weight:700;color:#1a1a1a;text-transform:uppercase;letter-spacing:0.08em;">${etiqueta} ${esc(reporte.folio)}</p></td></tr>
+            ${fila("Cliente", esc(reporte.cliente?.nombre ?? "—"), 0)}
+            ${reporte.montacargas ? fila("Equipo", esc(`#${reporte.montacargas.numeroEconomico} — ${reporte.montacargas.marca} ${reporte.montacargas.modelo ?? ""}`), 1) : ""}
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:8px 40px 8px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FFF8E1;border-radius:6px;border:1px solid #F5D67A;"><tr><td style="padding:14px 20px;">
+            <p style="margin:0 0 6px;font-size:11px;font-weight:700;color:#7A5900;text-transform:uppercase;letter-spacing:.06em;">Descripción</p>
+            <p style="margin:0;font-size:14px;color:#333;line-height:1.6;">${esc(reporte.descripcion)}</p>
+          </td></tr></table>
+        </td>
+      </tr>
+      ${reporte.foto ? `<tr><td style="padding:8px 40px;"><img src="${esc(reporte.foto)}" alt="Foto del reporte" style="width:100%;max-width:420px;border-radius:8px;border:1px solid #E4E6EA;display:block;" /></td></tr>` : ""}
+      <tr>
+        <td style="padding:20px 40px 30px;text-align:center;">
+          <a href="${esc(base)}/dashboard/reportes-cliente" style="display:inline-block;background:#1a1a1a;color:#ffffff;text-decoration:none;padding:12px 30px;border-radius:8px;font-size:14px;font-weight:700;">Atender en Control Pipsa →</a>
+        </td>
+      </tr>`);
 
   for (const dest of destinatarios) {
     await transporter.sendMail({
       from: `"Control Pipsa" <${process.env.MAIL_USER}>`,
       to: dest.email,
-      subject: `🔔 Nuevo reporte — ${reporte.folio} | ${reporte.cliente?.nombre ?? "Cliente"}`,
+      subject: `🔔 ${titulo} — ${reporte.folio} | ${reporte.cliente?.nombre ?? "Cliente"}`,
       html,
     });
   }
