@@ -562,108 +562,167 @@ export async function enviarEmailCobroMultiple({ cliente, facturas, totalGeneral
   });
 }
 
+// ── Encuestas: correos en estilo claro (mismo diseño que "Servicio finalizado") ──
+const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const LOGO_CLARO = "https://res.cloudinary.com/dijxgoytw/image/upload/v1790702340/LOGO_OFI_zwzayb.png";
+
+function marcoCorreo(contenido) {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#F4F5F7;font-family:Arial,Helvetica,sans-serif;">
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F4F5F7;padding:32px 0;">
+  <tr><td align="center">
+    <table width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+      <tr>
+        <td style="background:#ffffff;padding:26px 40px 18px;border-bottom:3px solid #F5B800;text-align:center;">
+          <img src="${LOGO_CLARO}" alt="Pipsa Montacargas" style="height:64px;width:auto;display:block;margin:0 auto;" />
+        </td>
+      </tr>
+      ${contenido}
+      <tr>
+        <td style="background:#F4F5F7;padding:20px 40px;text-align:center;border-top:1px solid #E4E6EA;">
+          <p style="margin:0 0 4px;font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:0.1em;">Renta &nbsp;&middot;&nbsp; Venta &nbsp;&middot;&nbsp; Mantenimiento</p>
+          <p style="margin:0;font-size:11px;color:#999;line-height:1.7;">
+            Bahías de Huatulco No. 99, Parques de Santa María, Tlaquepaque, Jal. 45609<br>
+            Tel. 33 3856 8329 &nbsp;|&nbsp; pipsamontacargas@hotmail.com &nbsp;|&nbsp; www.pipsamontacargas.com
+          </p>
+          <p style="margin:8px 0 0;font-size:10px;color:#bbb;">Mensaje automático, por favor no responder.</p>
+        </td>
+      </tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>`;
+}
+
+/** servicio: { folio, problema } para encuestas por servicio · { general: true, periodo } para encuestas generales */
 export async function enviarEmailEncuesta(destinatario, servicio, linkEncuesta) {
-  const html = `
-    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#0f1117;color:#e8eaf0;border-radius:12px;overflow:hidden;">
-      <div style="background:#1a1d27;padding:24px 32px;border-bottom:3px solid #f0b800;display:flex;align-items:center;gap:16px;">
-        ${LOGO}
-        <div>
-          <p style="margin:0;font-size:18px;font-weight:700;color:#fff;">Tu opinión nos importa</p>
-          <p style="margin:0;font-size:13px;color:#f0b800;">Pipsa Montacargas — Encuesta de satisfacción</p>
-        </div>
-      </div>
-      <div style="padding:28px 32px;">
-        <p style="margin:0 0 16px;font-size:14px;color:#aab0c6;">
-          Hola <strong style="color:#fff;">${destinatario.nombre}</strong>, hemos concluido el servicio solicitado
-          y nos gustaría conocer tu opinión para seguir mejorando.
-        </p>
-        <div style="background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;margin-bottom:24px;">
-          <p style="margin:0 0 4px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Folio del servicio</p>
-          <p style="margin:0;font-size:20px;font-weight:700;color:#f0b800;">${servicio.folio}</p>
-          ${servicio.problema ? `<p style="margin:8px 0 0;font-size:13px;color:#aab0c6;">${servicio.problema}</p>` : ""}
-        </div>
-        <p style="margin:0 0 24px;font-size:14px;color:#aab0c6;">
-          La encuesta solo toma <strong style="color:#fff;">2 minutos</strong>. Tu respuesta es completamente confidencial.
-        </p>
-        <div style="text-align:center;margin-bottom:24px;">
-          <a href="${linkEncuesta}" style="display:inline-block;background:#f0b800;color:#0f1117;text-decoration:none;padding:14px 36px;border-radius:8px;font-size:15px;font-weight:700;letter-spacing:.02em;">
-            Responder encuesta →
-          </a>
-        </div>
-        <p style="margin:0;font-size:11px;color:#4a5068;text-align:center;">
-          Si el botón no funciona, copia este link en tu navegador:<br/>
-          <a href="${linkEncuesta}" style="color:#f0b800;">${linkEncuesta}</a>
-        </p>
-      </div>
-      <div style="background:#1a1d27;padding:16px 32px;text-align:center;border-top:1px solid #2a2d3a;">
-        <p style="margin:0;font-size:12px;color:#7a8099;">Control Pipsa — Pipsa Montacargas</p>
-        <p style="margin:4px 0 0;font-size:11px;color:#4a5068;">Este es un mensaje automático, no responder.</p>
-      </div>
-    </div>
-  `;
+  const general = servicio?.general === true;
+  const nombre = esc(destinatario?.nombre ?? "");
+
+  const tarjeta = general
+    ? `<tr><td style="padding:0 40px 8px;">
+         <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FFF8E1;border-radius:6px;border:1px solid #F5D67A;">
+           <tr><td style="padding:14px 20px;">
+             <p style="margin:0;font-size:12px;font-weight:700;color:#7A5900;text-transform:uppercase;letter-spacing:0.06em;">Encuesta de satisfacción${servicio.periodo ? ` · ${esc(servicio.periodo)}` : ""}</p>
+             <p style="margin:6px 0 0;font-size:13px;color:#7A5900;line-height:1.6;">Queremos saber cómo ha sido tu experiencia con nuestro servicio en general.</p>
+           </td></tr>
+         </table></td></tr>`
+    : `<tr><td style="padding:0 40px 8px;">
+         <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F9FB;border-radius:6px;border:1px solid #E4E6EA;overflow:hidden;">
+           <tr style="background:#F5B800;"><td style="padding:10px 20px;"><p style="margin:0;font-size:13px;font-weight:700;color:#1a1a1a;text-transform:uppercase;letter-spacing:0.08em;">Datos del servicio</p></td></tr>
+           <tr><td style="padding:12px 20px;font-size:13px;color:#777;">Folio<br><span style="font-size:20px;font-weight:700;color:#1a1a1a;">${esc(servicio?.folio)}</span></td></tr>
+           ${servicio?.problema ? `<tr><td style="padding:0 20px 14px;font-size:13px;color:#333;line-height:1.6;">${esc(servicio.problema)}</td></tr>` : ""}
+         </table></td></tr>`;
+
+  const html = marcoCorreo(`
+      <tr>
+        <td style="padding:30px 40px 8px;text-align:center;">
+          <p style="margin:0;font-size:22px;font-weight:700;color:#1a1a1a;letter-spacing:-0.3px;">Tu opinión nos importa</p>
+          <p style="margin:10px 0 0;font-size:14px;color:#555555;line-height:1.6;">
+            Hola <strong style="color:#1a1a1a;">${nombre}</strong>, ${general ? "nos gustaría conocer tu opinión para seguir mejorando." : "hemos concluido el servicio solicitado y nos gustaría conocer tu opinión para seguir mejorando."}
+          </p>
+        </td>
+      </tr>
+      <tr><td style="padding:16px 0 0;"></td></tr>
+      ${tarjeta}
+      <tr>
+        <td style="padding:20px 40px 8px;text-align:center;">
+          <p style="margin:0 0 20px;font-size:13px;color:#555;">La encuesta solo toma <strong style="color:#1a1a1a;">2 minutos</strong> y tu respuesta es completamente confidencial.</p>
+          <a href="${esc(linkEncuesta)}" style="display:inline-block;background:#F5B800;color:#1a1a1a;text-decoration:none;padding:14px 38px;border-radius:8px;font-size:15px;font-weight:700;">Responder encuesta →</a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:20px 40px 30px;text-align:center;">
+          <p style="margin:0;font-size:11px;color:#999;line-height:1.6;">Si el botón no funciona, copia este link en tu navegador:<br>
+            <a href="${esc(linkEncuesta)}" style="color:#B58500;word-break:break-all;">${esc(linkEncuesta)}</a></p>
+          <p style="margin:18px 0 0;font-size:15px;font-weight:600;color:#1a1a1a;">Gracias por confiar en Pipsa Montacargas.</p>
+        </td>
+      </tr>`);
 
   await transporter.sendMail({
     from: `"Pipsa Montacargas" <${process.env.MAIL_USER}>`,
     to: destinatario.email,
-    subject: `¿Cómo fue tu experiencia? — Servicio ${servicio.folio}`,
+    subject: general ? "¿Cómo ha sido tu experiencia con Pipsa Montacargas?" : `¿Cómo fue tu experiencia? — Servicio ${servicio?.folio ?? ""}`,
     html,
   });
 }
 
 export async function enviarEmailNotificacionEncuesta(destinatario, encuesta) {
-  const estrellas = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+  const general = encuesta.tipo === "general";
+  const estrellas = (n) => "★".repeat(n || 0) + "☆".repeat(5 - (n || 0));
   const labelOpcion = { si: "Sí", no: "No", parcialmente: "Parcialmente" };
+  const colorOpc = (v) => (v === "si" ? "#16a34a" : v === "no" ? "#dc2626" : "#d97706");
+  const cliente = esc(encuesta.cliente?.nombre ?? "Cliente");
+  const referencia = general ? `Encuesta general${encuesta.periodo ? ` · ${esc(encuesta.periodo)}` : ""}` : `Servicio ${esc(encuesta.servicio?.folio ?? "S/F")}`;
+  const base = process.env.FRONTEND_URL || "https://last-to-do-u9vd.vercel.app";
 
-  const html = `
-    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;background:#0f1117;color:#e8eaf0;border-radius:12px;overflow:hidden;">
-      <div style="background:#1a1d27;padding:24px 32px;border-bottom:3px solid #22c55e;display:flex;align-items:center;gap:16px;">
-        ${LOGO}
-        <div>
-          <p style="margin:0;font-size:18px;font-weight:700;color:#fff;">📋 Nueva encuesta respondida</p>
-          <p style="margin:0;font-size:13px;color:#22c55e;">Servicio ${encuesta.servicio?.folio ?? "S/F"} — ${encuesta.cliente?.nombre ?? "Cliente"}</p>
-        </div>
-      </div>
-      <div style="padding:28px 32px;">
-        <div style="display:flex;gap:12px;margin-bottom:20px;">
-          <div style="flex:1;background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;text-align:center;">
-            <p style="margin:0 0 4px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Calificación general</p>
-            <p style="margin:0;font-size:28px;font-weight:700;color:#f0b800;">${encuesta.p5_general}/5</p>
-            <p style="margin:4px 0 0;font-size:18px;color:#f0b800;">${estrellas(encuesta.p5_general)}</p>
-          </div>
-          <div style="flex:1;background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;text-align:center;">
-            <p style="margin:0 0 4px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">¿Recomendaría Pipsa?</p>
-            <p style="margin:0;font-size:28px;font-weight:700;color:${encuesta.recomendaria ? "#22c55e" : "#f87171"};">
-              ${encuesta.recomendaria ? "✓ Sí" : "✗ No"}
-            </p>
-          </div>
-        </div>
-        <table style="width:100%;border-collapse:collapse;background:#1a1d27;border-radius:8px;overflow:hidden;border:1px solid #2a2d3a;margin-bottom:20px;">
-          <thead><tr style="background:#222537;"><th colspan="2" style="padding:10px 16px;text-align:left;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Detalle de respuestas</th></tr></thead>
-          <tbody>
-            <tr><td style="padding:10px 16px;color:#7a8099;font-size:13px;width:60%;">1. Atención del técnico</td><td style="padding:10px 16px;font-size:16px;color:#f0b800;">${estrellas(encuesta.p1_atencion)} <span style="font-size:12px;color:#7a8099;">(${encuesta.p1_atencion}/5)</span></td></tr>
-            <tr style="background:#222537;"><td style="padding:10px 16px;color:#7a8099;font-size:13px;">2. Servicio en tiempo acordado</td><td style="padding:10px 16px;font-size:13px;font-weight:600;color:${encuesta.p2_tiempoAcordado === "si" ? "#22c55e" : encuesta.p2_tiempoAcordado === "no" ? "#f87171" : "#f59e0b"};">${labelOpcion[encuesta.p2_tiempoAcordado] ?? "—"}</td></tr>
-            <tr><td style="padding:10px 16px;color:#7a8099;font-size:13px;">3. Satisfacción con la solución</td><td style="padding:10px 16px;font-size:16px;color:#f0b800;">${estrellas(encuesta.p3_satisfaccion)} <span style="font-size:12px;color:#7a8099;">(${encuesta.p3_satisfaccion}/5)</span></td></tr>
-            <tr style="background:#222537;"><td style="padding:10px 16px;color:#7a8099;font-size:13px;">4. Técnico explicó el trabajo</td><td style="padding:10px 16px;font-size:13px;font-weight:600;color:${encuesta.p4_comunicacion === "si" ? "#22c55e" : encuesta.p4_comunicacion === "no" ? "#f87171" : "#f59e0b"};">${labelOpcion[encuesta.p4_comunicacion] ?? "—"}</td></tr>
-            <tr><td style="padding:10px 16px;color:#7a8099;font-size:13px;">5. Calificación general</td><td style="padding:10px 16px;font-size:16px;color:#f0b800;">${estrellas(encuesta.p5_general)} <span style="font-size:12px;color:#7a8099;">(${encuesta.p5_general}/5)</span></td></tr>
-          </tbody>
-        </table>
-        ${encuesta.comentarios ? `
-        <div style="background:#1a1d27;border-radius:8px;padding:14px 18px;border:1px solid #2a2d3a;">
-          <p style="margin:0 0 6px;font-size:11px;color:#7a8099;text-transform:uppercase;letter-spacing:.06em;">Comentarios del cliente</p>
-          <p style="margin:0;font-size:14px;color:#fff;font-style:italic;">"${encuesta.comentarios}"</p>
-        </div>` : ""}
-      </div>
-      <div style="background:#1a1d27;padding:16px 32px;text-align:center;border-top:1px solid #2a2d3a;">
-        <p style="margin:0;font-size:12px;color:#7a8099;">Control Pipsa — Encuestas de satisfacción</p>
-        <p style="margin:4px 0 0;font-size:11px;color:#4a5068;">Este es un mensaje automático, no responder.</p>
-      </div>
-    </div>
-  `;
+  const filaEstrellas = (i, etiqueta, n, fondo) => `
+    <tr style="background:${fondo};"><td style="padding:10px 20px;font-size:13px;color:#777;width:56%;border-bottom:1px solid #E4E6EA;">${i}. ${etiqueta}</td>
+    <td style="padding:10px 20px;font-size:16px;color:#F5B800;border-bottom:1px solid #E4E6EA;white-space:nowrap;">${estrellas(n)} <span style="font-size:12px;color:#999;">(${n ?? "—"}/5)</span></td></tr>`;
+  const filaOpcion = (i, etiqueta, v, fondo) => `
+    <tr style="background:${fondo};"><td style="padding:10px 20px;font-size:13px;color:#777;border-bottom:1px solid #E4E6EA;">${i}. ${etiqueta}</td>
+    <td style="padding:10px 20px;font-size:13px;font-weight:700;color:${colorOpc(v)};border-bottom:1px solid #E4E6EA;">${labelOpcion[v] ?? "—"}</td></tr>`;
+
+  const html = marcoCorreo(`
+      <tr>
+        <td style="padding:30px 40px 8px;text-align:center;">
+          <p style="margin:0;font-size:22px;font-weight:700;color:#1a1a1a;letter-spacing:-0.3px;">Nueva encuesta respondida</p>
+          <p style="margin:10px 0 0;font-size:14px;color:#555555;line-height:1.6;"><strong style="color:#1a1a1a;">${cliente}</strong> &nbsp;·&nbsp; ${referencia}</p>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:20px 40px 8px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td width="50%" style="padding-right:6px;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F9FB;border-radius:6px;border:1px solid #E4E6EA;"><tr><td style="padding:14px;text-align:center;">
+                <p style="margin:0 0 4px;font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.06em;">Calificación general</p>
+                <p style="margin:0;font-size:30px;font-weight:700;color:#1a1a1a;">${encuesta.p5_general ?? "—"}/5</p>
+                <p style="margin:2px 0 0;font-size:18px;color:#F5B800;">${estrellas(encuesta.p5_general)}</p>
+              </td></tr></table>
+            </td>
+            <td width="50%" style="padding-left:6px;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F9FB;border-radius:6px;border:1px solid #E4E6EA;"><tr><td style="padding:14px;text-align:center;">
+                <p style="margin:0 0 4px;font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.06em;">¿Recomendaría Pipsa?</p>
+                <p style="margin:10px 0 0;font-size:30px;font-weight:700;color:${encuesta.recomendaria ? "#16a34a" : "#dc2626"};">${encuesta.recomendaria ? "✓ Sí" : "✗ No"}</p>
+              </td></tr></table>
+            </td>
+          </tr></table>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:12px 40px 8px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F9FB;border-radius:6px;border:1px solid #E4E6EA;overflow:hidden;">
+            <tr style="background:#F5B800;"><td colspan="2" style="padding:10px 20px;"><p style="margin:0;font-size:13px;font-weight:700;color:#1a1a1a;text-transform:uppercase;letter-spacing:0.08em;">Detalle de respuestas</p></td></tr>
+            ${filaEstrellas(1, general ? "Atención del personal" : "Atención del técnico", encuesta.p1_atencion, "#ffffff")}
+            ${filaOpcion(2, general ? "Servicios en el tiempo acordado" : "Servicio en tiempo acordado", encuesta.p2_tiempoAcordado, "#F8F9FB")}
+            ${filaEstrellas(3, general ? "Satisfacción con servicios y equipos" : "Satisfacción con la solución", encuesta.p3_satisfaccion, "#ffffff")}
+            ${filaOpcion(4, general ? "Se explica el trabajo realizado" : "Técnico explicó el trabajo", encuesta.p4_comunicacion, "#F8F9FB")}
+            ${filaEstrellas(5, "Calificación general", encuesta.p5_general, "#ffffff")}
+          </table>
+        </td>
+      </tr>
+      ${encuesta.comentarios ? `
+      <tr>
+        <td style="padding:8px 40px 8px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FFF8E1;border-radius:6px;border:1px solid #F5D67A;"><tr><td style="padding:14px 20px;">
+            <p style="margin:0 0 6px;font-size:11px;font-weight:700;color:#7A5900;text-transform:uppercase;letter-spacing:.06em;">Comentarios del cliente</p>
+            <p style="margin:0;font-size:14px;color:#333;line-height:1.6;font-style:italic;">“${esc(encuesta.comentarios)}”</p>
+          </td></tr></table>
+        </td>
+      </tr>` : ""}
+      <tr>
+        <td style="padding:20px 40px 30px;text-align:center;">
+          <a href="${esc(base)}/dashboard/encuestas" style="display:inline-block;background:#1a1a1a;color:#ffffff;text-decoration:none;padding:12px 30px;border-radius:8px;font-size:14px;font-weight:700;">Ver en Control Pipsa →</a>
+        </td>
+      </tr>`);
 
   await transporter.sendMail({
     from: `"Control Pipsa" <${process.env.MAIL_USER}>`,
     to: destinatario.email,
-    subject: `📋 Encuesta respondida — ${encuesta.servicio?.folio ?? "S/F"} | ${encuesta.cliente?.nombre ?? "Cliente"}`,
+    subject: `📋 Encuesta respondida — ${general ? `General${encuesta.periodo ? " " + encuesta.periodo : ""}` : (encuesta.servicio?.folio ?? "S/F")} | ${encuesta.cliente?.nombre ?? "Cliente"}`,
     html,
   });
 }

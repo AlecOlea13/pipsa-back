@@ -5,10 +5,10 @@ import Cliente from "../models/Cliente.js";
 import User from "../models/User.js";
 import { enviarEmailEncuesta, enviarEmailNotificacionEncuesta } from "../utils/mailer.js";
 
-const NOTIFICACION_DESTINO = [
-  { nombre: "Alec",        email: "tu_correo@gmail.com" },
-  { nombre: "Administración", email: "admin@pipsamontacargas.com" },
-];
+// Quién recibe el aviso de "encuesta respondida": variable ENCUESTAS_NOTIFICAR en Vercel (correos separados por coma).
+const NOTIFICACION_DESTINO = (process.env.ENCUESTAS_NOTIFICAR || "admin@pipsamontacargas.com")
+  .split(",").map(s => s.trim()).filter(Boolean)
+  .map(email => ({ nombre: email.split("@")[0], email }));
 
 function generarToken() {
   return crypto.randomBytes(32).toString("hex");
@@ -120,7 +120,7 @@ export async function crearEncuestaGeneral(req, res) {
     if (enviar) {
       try {
         await enviarEmailEncuesta({ nombre: cliente.nombre, email },
-          { folio: periodo || "Encuesta de satisfacción", problema: "Queremos conocer tu opinión sobre nuestro servicio en general" }, link);
+          { general: true, periodo }, link);
         enc.emailEnviado = email; enc.fechaEnvio = new Date(); await enc.save();
         correoEnviado = true;
       } catch (mailErr) {
@@ -144,7 +144,7 @@ export async function enviarCorreoGeneral(req, res) {
     const email = String(req.body?.emailDestino ?? "").trim() || enc.cliente?.email || "";
     if (!RE_EMAIL.test(email)) return res.status(400).json({ message: "Indica un correo válido." });
     await enviarEmailEncuesta({ nombre: enc.cliente?.nombre, email },
-      { folio: enc.periodo || "Encuesta de satisfacción", problema: "Queremos conocer tu opinión sobre nuestro servicio en general" }, `${BASE_URL()}/encuesta/${enc.token}`);
+      { general: true, periodo: enc.periodo }, `${BASE_URL()}/encuesta/${enc.token}`);
     enc.emailEnviado = email; enc.fechaEnvio = new Date(); await enc.save();
     res.json({ ok: true, emailEnviado: email });
   } catch (e) {
